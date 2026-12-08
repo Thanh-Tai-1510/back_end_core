@@ -12,7 +12,7 @@ import (
 
 // @title        back_end_core API
 // @version      1.0
-// @description  REST API cho FN_SASS
+// @description  REST API for FN_SASS
 // @BasePath     /api/v1
 func main() {
 	cfg, err := config.Load()
@@ -22,7 +22,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	l := logger.New(cfg.App.Env)
+	l := logger.New(cfg.App.IsProd())
 
 	srv := server.New(cfg, health.New())
 
