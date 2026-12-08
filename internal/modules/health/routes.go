@@ -1,8 +1,7 @@
 package health
 
 import (
-	"net/http"
-
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/httpx"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,6 +27,5 @@ func (m *Module) RegisterRoutes(r *gin.RouterGroup) {
 // @Success  200  {object}  object{data=checkResponse}
 // @Router   /health [get]
 func (m *Module) check(c *gin.Context) {
-	// TODO: switch to httpx.OK once platform/httpx exists (rule 9).
-	c.JSON(http.StatusOK, gin.H{"data": checkResponse{Status: "ok"}})
+	httpx.OK(c, checkResponse{Status: "ok"})
 }

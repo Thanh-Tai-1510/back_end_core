@@ -41,6 +41,11 @@ func NotFound(msg string) *AppError {
 	return New(http.StatusNotFound, "NOT_FOUND", msg)
 }
 
+// MethodNotAllowed returns a 405 error when the path exists but not for this HTTP method.
+func MethodNotAllowed(msg string) *AppError {
+	return New(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg)
+}
+
 // Conflict returns a 409 error, e.g. for duplicates or version clashes.
 func Conflict(msg string) *AppError {
 	return New(http.StatusConflict, "CONFLICT", msg)
@@ -50,3 +55,4 @@ func Conflict(msg string) *AppError {
 func Internal(msg string) *AppError {
 	return New(http.StatusInternalServerError, "INTERNAL", msg)
 }
+

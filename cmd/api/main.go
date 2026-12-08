@@ -26,11 +26,11 @@ func main() {
 
 	srv := server.New(cfg, health.New())
 
-	l.Info("server đang chạy", "port", cfg.App.HTTPPort)
+	l.Info("server started", "port", cfg.App.HTTPPort)
 	err = srv.ListenAndServe()
 
 	if err != nil {
-		l.Error("server lỗi", "err", err)
+		l.Error("server stopped with error", "err", err)
 		os.Exit(1)
 	}
 }

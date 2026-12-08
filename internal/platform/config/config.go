@@ -48,7 +48,7 @@ func parseEnv(raw string) (string, error) {
 	case "prod", "production":
 		return "prod", nil
 	default:
-		return "", fmt.Errorf("APP_ENV không hợp lệ: %q (chỉ nhận dev hoặc prod)", raw)
+		return "", fmt.Errorf("invalid APP_ENV %q: must be dev or prod", raw)
 	}
 }
 
@@ -82,7 +82,7 @@ func Load() (*Config, error) {
 	}
 
 	if cfg.DB.PGUser == "" || cfg.DB.PGDatabase == "" {
-		return nil, fmt.Errorf("thiếu PG_USER hoặc PG_DATABASE trong .env")
+		return nil, fmt.Errorf("missing PG_USER or PG_DATABASE in environment")
 	}
 	return cfg, nil
 }
