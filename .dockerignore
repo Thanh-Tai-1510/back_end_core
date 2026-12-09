@@ -1,0 +1,9 @@
+# Keep the build context small and secret-free.
+.git
+.github
+.env
+.env.*
+bin/
+dist/
+.task/
+*.md

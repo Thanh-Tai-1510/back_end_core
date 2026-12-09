@@ -1,0 +1,15 @@
+# golangci-lint v2 configuration (https://golangci-lint.run).
+version: "2"
+
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - bodyclose # HTTP response bodies must be closed
+    - errorlint # use errors.Is / errors.As instead of == and type assertions on errors
+    - misspell # typos in comments and messages
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

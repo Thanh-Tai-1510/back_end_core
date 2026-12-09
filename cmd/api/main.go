@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/modules/health"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/modules/setting"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/config"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/database"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/logger"
@@ -18,7 +20,7 @@ import (
 
 // @title        back_end_core API
 // @version      1.0
-// @description  REST API for FN_SASS
+// @description  REST API built on the back_end_core template
 // @BasePath     /api/v1
 func main() {
 	cfg, err := config.Load()
@@ -51,7 +53,14 @@ func run(cfg *config.Config, l *slog.Logger) error {
 	}
 	defer pool.Close() // runs after srv.Shutdown below (defers are LIFO)
 
-	srv := server.New(cfg, health.New())
+	// deps is what modules with a DB receive. This is the only place modules are chosen:
+	// adding a module = one line here; removing one = delete its line and its folder.
+	deps := platform.Deps{Config: cfg, Log: l, DB: pool}
+
+	srv := server.New(cfg, l,
+		health.New(pool),
+		setting.New(deps), // reference module: delete if the project needs no runtime settings
+	)
 
 	// ListenAndServe blocks until the server stops, so it runs in its own goroutine.
 	// Buffer 1: the goroutine can always send and exit, even if nobody reads (no leak).

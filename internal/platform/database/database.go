@@ -34,6 +34,8 @@ func Connect(ctx context.Context, cfg config.DB) (*pgxpool.Pool, error) {
 		User:   url.UserPassword(cfg.PGUser, cfg.PGPassword),
 		Host:   addr,
 		Path:   "/" + cfg.PGDatabase,
+		// sslmode is validated in config.Load, so it is always a value pgx understands.
+		RawQuery: url.Values{"sslmode": {cfg.PGSSLMode}}.Encode(),
 	}).String()
 
 	poolCfg, err := pgxpool.ParseConfig(dsn)

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -41,25 +43,40 @@ func SetupValidator() {
 }
 
 // BindJSON decodes the JSON body into dst and validates it using the
-// `binding` struct tags. Any failure is returned as a 400 *apperror.AppError,
+// `binding` struct tags. Any failure is returned as a 4xx *apperror.AppError,
 // so handlers can pass it straight to httpx.Error.
 func BindJSON(c *gin.Context, dst any) error {
 	return translate(c.ShouldBindJSON(dst))
 }
 
-// translate maps decoding/validation errors to a client-safe 400 AppError.
+// BindURI binds and validates path parameters (e.g. /settings/:key) using `uri` tags.
+func BindURI(c *gin.Context, dst any) error {
+	return translate(c.ShouldBindUri(dst))
+}
+
+// BindQuery binds and validates query parameters (e.g. ?status=active) using `form` tags.
+func BindQuery(c *gin.Context, dst any) error {
+	return translate(c.ShouldBindQuery(dst))
+}
+
+// translate maps decoding/validation errors to a client-safe 4xx AppError.
 func translate(err error) error {
 	if err == nil {
 		return nil
 	}
 
 	var (
+		maxErr    *http.MaxBytesError // body exceeded middleware.BodyLimit while streaming
+		numErr    *strconv.NumError   // ?page=abc → strconv fails before validation runs
 		syntaxErr *json.SyntaxError
 		typeErr   *json.UnmarshalTypeError
 		valErrs   validator.ValidationErrors
 	)
 
 	switch {
+	case errors.As(err, &maxErr):
+		return apperror.PayloadTooLarge(fmt.Sprintf("request body must not exceed %d bytes", maxErr.Limit))
+
 	case errors.Is(err, io.EOF):
 		return apperror.BadRequest("request body is empty")
 
@@ -82,6 +99,9 @@ func translate(err error) error {
 			msgs = append(msgs, fieldMessage(fe))
 		}
 		return apperror.BadRequest(strings.Join(msgs, "; "))
+
+	case errors.As(err, &numErr):
+		return apperror.BadRequest("query parameter must be a number")
 
 	default:
 		return apperror.BadRequest("invalid request data")
@@ -115,6 +135,8 @@ func fieldMessage(fe validator.FieldError) string {
 		return fmt.Sprintf("%s must be exactly %s%s", field, fe.Param(), unit)
 	case "oneof":
 		return fmt.Sprintf("%s must be one of: %s", field, fe.Param())
+	case "excludesall":
+		return fmt.Sprintf("%s must not contain any of: %s", field, fe.Param())
 	default:
 		return fmt.Sprintf("%s is invalid (%s)", field, fe.Tag())
 	}

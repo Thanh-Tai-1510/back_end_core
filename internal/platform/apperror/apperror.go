@@ -1,3 +1,5 @@
+// Package apperror defines the single error type shared by every layer.
+// Its Code values are part of the API contract: clients branch on them, so never rename one.
 package apperror
 
 import "net/http"
@@ -51,8 +53,19 @@ func Conflict(msg string) *AppError {
 	return New(http.StatusConflict, "CONFLICT", msg)
 }
 
+// PayloadTooLarge returns a 413 error when the request body exceeds the server limit.
+func PayloadTooLarge(msg string) *AppError {
+	return New(http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", msg)
+}
+
 // Internal returns a 500 error. Keep msg generic; never leak internal details.
 func Internal(msg string) *AppError {
 	return New(http.StatusInternalServerError, "INTERNAL", msg)
 }
 
+// ServiceUnavailable returns a 503 error when a dependency (e.g. the database) is down.
+// Unlike other 5xx errors its message reaches the client, so keep it generic too.
+// 503 tells load balancers and orchestrators "retry later / route elsewhere".
+func ServiceUnavailable(msg string) *AppError {
+	return New(http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", msg)
+}

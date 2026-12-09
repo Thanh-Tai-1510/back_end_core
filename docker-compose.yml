@@ -1,0 +1,52 @@
+# Local development stack: PostgreSQL + migrations + API.
+#   docker compose up --build     (or: task docker:up)
+# Data lives in the db-data volume; `docker compose down -v` wipes it.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      # 5433 on the host so it does not clash with a PostgreSQL already installed locally.
+      - "5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    image: migrate/migrate:v4.18.1
+    volumes:
+      - ./migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", "postgres://app:app@db:5432/app?sslmode=disable", "up"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment:
+      APP_ENV: dev
+      HTTP_PORT: "8765"
+      CORS_ALLOWED_ORIGINS: "http://localhost:3000"
+      PG_USER: app
+      PG_PASSWORD: app
+      PG_HOST: db
+      PG_PORT: "5432"
+      PG_DATABASE: app
+      PG_SCHEMA: public
+      PG_SSLMODE: disable
+    ports:
+      - "8765:8765"
+    depends_on:
+      # Start only after every migration has been applied.
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
