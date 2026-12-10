@@ -230,3 +230,13 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Error("missing HSTS in prod")
 	}
 }
+
+func TestSecurityHeadersNoStore(t *testing.T) {
+	r := newEngine(SecurityHeaders(false))
+	r.GET("/api/v1/x", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	w := serve(r, httptest.NewRequest(http.MethodGet, "/api/v1/x", nil))
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+}

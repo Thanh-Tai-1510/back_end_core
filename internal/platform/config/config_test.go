@@ -62,3 +62,31 @@ func TestLoadRejectsBadConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadRejectsUnsafeProd: each case starts from a valid prod config and breaks one thing.
+func TestLoadRejectsUnsafeProd(t *testing.T) {
+	tests := []struct {
+		name    string
+		key     string
+		value   string
+		wantErr string
+	}{
+		{"weak sslmode", "PG_SSLMODE", "prefer", "PG_SSLMODE"},
+		{"cors wildcard", "CORS_ALLOWED_ORIGINS", "*", "CORS_ALLOWED_ORIGINS"},
+		{"bad max conns", "PG_MAX_CONNS", "0", "PG_MAX_CONNS"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("APP_ENV", "prod")
+			t.Setenv("PG_SSLMODE", "require") // setRequired uses "disable", which prod rejects
+			t.Setenv(tt.key, tt.value)
+
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("got %v, want an error mentioning %s", err, tt.wantErr)
+			}
+		})
+	}
+}

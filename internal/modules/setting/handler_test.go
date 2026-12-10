@@ -29,12 +29,13 @@ func TestHandlerRejectsBadInput(t *testing.T) {
 		wantMsg string
 	}{
 		{"missing key", http.MethodPost, "/settings", `{"value":"x"}`, "key is required"},
-		{"slash in key", http.MethodPost, "/settings", `{"key":"a/b","value":"x"}`, "key must not contain any of"},
 		{"empty value", http.MethodPost, "/settings", `{"key":"k","value":""}`, "value is required"},
 		{"not JSON", http.MethodPost, "/settings", `{"key":`, "not valid JSON"},
 		{"update without value", http.MethodPut, "/settings/k", `{"description":"d"}`, "value is required"},
 		{"page is not a number", http.MethodGet, "/settings?page=abc", "", "must be a number"},
 		{"page_size too big", http.MethodGet, "/settings?page_size=500", "", "page_size must be at most 100"},
+		{"slash in key", http.MethodPost, "/settings", `{"key":"a/b","value":"x"}`, "key may contain only"},
+		{"space in key", http.MethodPost, "/settings", `{"key":"a b","value":"x"}`, "key may contain only"},
 	}
 
 	for _, tt := range tests {

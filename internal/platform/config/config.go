@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -19,7 +20,7 @@ type App struct {
 	HTTPPort string
 
 	// CORSAllowedOrigins lists browser origins allowed to call the API.
-	// Empty disables CORS (fine for server-to-server callers like n8n); "*" allows any origin.
+	// Empty disables CORS (fine for server-to-server callers like n8n); "*" allows any origin (dev only).
 	CORSAllowedOrigins []string
 
 	// TrustedProxies lists proxy IPs/CIDRs (nginx, load balancer) whose X-Forwarded-For
@@ -36,6 +37,10 @@ type DB struct {
 	PGDatabase string
 	PGSchema   string
 	PGSSLMode  string
+
+	// PGMaxConns caps the pool size of ONE app instance. Keep
+	// (instances × PGMaxConns) below PostgreSQL's max_connections (default 100).
+	PGMaxConns int32
 }
 
 // Config is the full application configuration.
@@ -46,6 +51,13 @@ type Config struct {
 
 // sslModes are the values pgx accepts for sslmode.
 var sslModes = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+
+// weakSSLModes either never encrypt or silently fall back to plaintext, and none of
+// them verify the server certificate. Prod refuses them (see validateProd).
+var weakSSLModes = []string{"disable", "allow", "prefer"}
+
+// maxPoolConns is a sanity ceiling: a value above it is almost certainly a typo.
+const maxPoolConns = 1000
 
 // getEnv returns the value of key, or fallback when it is unset or empty.
 func getEnv(key, fallback string) string {
@@ -65,6 +77,20 @@ func getList(key string) []string {
 		}
 	}
 	return out
+}
+
+// getPositiveInt reads key as an integer > 0, or returns fallback when it is unset.
+// A non-numeric or non-positive value fails startup instead of being ignored.
+func getPositiveInt(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("invalid %s %q: must be a positive integer", key, raw)
+	}
+	return n, nil
 }
 
 // parseEnv normalizes APP_ENV to exactly "dev" or "prod".
@@ -94,6 +120,21 @@ func validateProxies(proxies []string) error {
 	return nil
 }
 
+// validateProd rejects settings that are fine on a laptop but unsafe in production.
+// Failing at startup is deliberate: a misconfigured prod must not boot "mostly working".
+func validateProd(cfg *Config) error {
+	if !cfg.App.IsProd() {
+		return nil
+	}
+	if slices.Contains(weakSSLModes, cfg.DB.PGSSLMode) {
+		return fmt.Errorf("PG_SSLMODE %q is not allowed in prod: use require, verify-ca or verify-full", cfg.DB.PGSSLMode)
+	}
+	if slices.Contains(cfg.App.CORSAllowedOrigins, "*") {
+		return fmt.Errorf(`CORS_ALLOWED_ORIGINS="*" is not allowed in prod: list the real browser origins`)
+	}
+	return nil
+}
+
 // IsProd reports whether the app runs in production.
 // Every other package asks through this method instead of comparing strings.
 func (a App) IsProd() bool { return a.Env == "prod" }
@@ -106,6 +147,14 @@ func Load() (*Config, error) {
 	env, err := parseEnv(getEnv("APP_ENV", "dev"))
 	if err != nil {
 		return nil, err
+	}
+
+	maxConns, err := getPositiveInt("PG_MAX_CONNS", 10)
+	if err != nil {
+		return nil, err
+	}
+	if maxConns > maxPoolConns {
+		return nil, fmt.Errorf("invalid PG_MAX_CONNS %d: must be at most %d", maxConns, maxPoolConns)
 	}
 
 	cfg := &Config{
@@ -122,9 +171,10 @@ func Load() (*Config, error) {
 			PGPort:     getEnv("PG_PORT", "5432"),
 			PGDatabase: os.Getenv("PG_DATABASE"),
 			PGSchema:   getEnv("PG_SCHEMA", "public"),
-			// "prefer" encrypts when the server supports TLS and falls back otherwise.
-			// Production should set require or verify-full explicitly.
+			// "prefer" keeps local setups working; validateProd forbids it in prod.
 			PGSSLMode: getEnv("PG_SSLMODE", "prefer"),
+			// Safe: maxConns is checked to be within 1..maxPoolConns above.
+			PGMaxConns: int32(maxConns),
 		},
 	}
 
@@ -136,6 +186,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid PG_SSLMODE %q: must be one of %s", cfg.DB.PGSSLMode, strings.Join(sslModes, ", "))
 	}
 	if err := validateProxies(cfg.App.TrustedProxies); err != nil {
+		return nil, err
+	}
+	if err := validateProd(cfg); err != nil {
 		return nil, err
 	}
 	return cfg, nil

@@ -34,6 +34,7 @@ func TestBindJSON(t *testing.T) {
 		{"bad email", `{"name":"tai","email":"x"}`, "email must be a valid email address"},
 		{"truncated", `{"name":"tai"`, "not valid JSON"},
 		{"array body", `[]`, "request body has wrong type, expected object"},
+		{"unknown field", `{"name":"tai","email":"tai@example.com","nmae":"x"}`, `unknown field "nmae"`},
 	}
 
 	for _, tt := range tests {

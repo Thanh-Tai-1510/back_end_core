@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"log/slog"
 	"time"
 
@@ -30,8 +31,14 @@ func Logger(l *slog.Logger) gin.HandlerFunc {
 
 		// httpx.Error calls c.Error(err), so the real cause lands here — this is what
 		// makes 500s visible: the client only sees "internal server error", the log sees why.
-		if last := c.Errors.Last(); last != nil {
-			attrs = append(attrs, "err", last.Err)
+		// Join all of them: a handler may record more than one (e.g. the failure, then a
+		// failed cleanup), and the first is usually the root cause.
+		if len(c.Errors) > 0 {
+			errs := make([]error, 0, len(c.Errors))
+			for _, e := range c.Errors {
+				errs = append(errs, e.Err)
+			}
+			attrs = append(attrs, "err", errors.Join(errs...))
 		}
 
 		switch {

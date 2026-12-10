@@ -1,5 +1,9 @@
 # syntax=docker/dockerfile:1
 
+# Build from the repo root, which is the build context:
+#   docker build -f docker/Dockerfile -t back_end_core .
+# The ignore file for that context is docker/Dockerfile.dockerignore (next to this file).
+
 # --- Build stage: full Go toolchain, thrown away after the build ---
 FROM golang:1.27-alpine AS build
 WORKDIR /src

@@ -7,9 +7,10 @@ import "github.com/gin-gonic/gin"
 const defaultPageSize = 20
 
 // PageQuery is the ?page=&page_size= input shared by every list endpoint.
-// page is capped so (page-1)*page_size can never overflow into a negative OFFSET.
+// page is capped at 10,000: OFFSET makes PostgreSQL read and discard every skipped
+// row, so very deep pages are a cheap DoS. Big tables should use keyset pagination.
 type PageQuery struct {
-	Page     int `form:"page" binding:"omitempty,min=1,max=1000000"`
+	Page     int `form:"page" binding:"omitempty,min=1,max=10000"`
 	PageSize int `form:"page_size" binding:"omitempty,min=1,max=100"`
 }
 

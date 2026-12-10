@@ -1,6 +1,12 @@
 # Local development stack: PostgreSQL + migrations + API.
-#   docker compose up --build     (or: task docker:up)
-# Data lives in the db-data volume; `docker compose down -v` wipes it.
+#   docker compose -f docker/docker-compose.yml up --build     (or: task docker:up)
+# Relative paths in this file resolve from docker/, hence the "../" below.
+# Data lives in the db-data volume; `task docker:down -- -v` wipes it.
+
+# Fixed project name: without it Compose names the project after this folder ("docker"),
+# which renames the volume and hides the existing dev database.
+name: back_end_core
+
 services:
   db:
     image: postgres:17-alpine
@@ -9,8 +15,9 @@ services:
       POSTGRES_PASSWORD: app
       POSTGRES_DB: app
     ports:
+      # 127.0.0.1 only: the dev password is "app", so never expose this to the LAN.
       # 5433 on the host so it does not clash with a PostgreSQL already installed locally.
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -22,14 +29,17 @@ services:
   migrate:
     image: migrate/migrate:v4.18.1
     volumes:
-      - ./migrations:/migrations:ro
+      - ../migrations:/migrations:ro
     command: ["-path", "/migrations", "-database", "postgres://app:app@db:5432/app?sslmode=disable", "up"]
     depends_on:
       db:
         condition: service_healthy
 
   api:
-    build: .
+    build:
+      # Context = repo root (go.mod, cmd/, internal/); only the Dockerfile lives in docker/.
+      context: ..
+      dockerfile: docker/Dockerfile
     environment:
       APP_ENV: dev
       HTTP_PORT: "8765"
@@ -41,8 +51,12 @@ services:
       PG_DATABASE: app
       PG_SCHEMA: public
       PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
     ports:
-      - "8765:8765"
+      # Same reason as db: the API has no auth yet.
+      - "127.0.0.1:8765:8765"
+    # Longer than shutdownTimeout in main.go (15s), or Docker SIGKILLs the process mid-drain.
+    stop_grace_period: 20s
     depends_on:
       # Start only after every migration has been applied.
       migrate:

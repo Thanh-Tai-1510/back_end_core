@@ -14,6 +14,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// statementTimeout must stay below server.WriteTimeout (60s), so the DB gives up
+// before the HTTP layer does and the handler can still answer with a clean error.
+// Migrations run through the migrate CLI, not this pool, so they are not affected.
+const statementTimeout = "30s"
+
 // DBTX is implemented by both *pgxpool.Pool and pgx.Tx, so the same
 // repository method works inside or outside a transaction.
 type DBTX interface {
@@ -45,6 +50,12 @@ func Connect(ctx context.Context, cfg config.DB) (*pgxpool.Pool, error) {
 
 	// Unqualified table names resolve to PG_SCHEMA on every connection.
 	poolCfg.ConnConfig.RuntimeParams["search_path"] = cfg.PGSchema
+	// PostgreSQL itself aborts any statement running longer than statementTimeout.
+	// Needed because http.Server's WriteTimeout does NOT cancel the request context:
+	// without this, a stuck query keeps holding a pool connection after the client gave up.
+	poolCfg.ConnConfig.RuntimeParams["statement_timeout"] = statementTimeout
+
+	poolCfg.MaxConns = cfg.PGMaxConns
 	// Recycle connections so they survive DB restarts / failovers cleanly.
 	poolCfg.MaxConnLifetime = time.Hour
 	poolCfg.MaxConnIdleTime = 5 * time.Minute

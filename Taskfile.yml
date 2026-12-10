@@ -57,6 +57,11 @@ tasks:
     cmds:
       - swag init -g cmd/api/main.go --parseInternal
 
+  vuln:
+    desc: Scan dependencies and the Go stdlib for known vulnerabilities
+    cmds:
+      - govulncheck ./...
+
   check:
     desc: Everything CI checks, before you commit
     cmds:
@@ -64,6 +69,8 @@ tasks:
       - task: vet
       - go build ./...
       - task: test
+      - task: lint
+      - task: vuln
 
   migrate:create:
     desc: "Create a new migration pair, e.g. task migrate:create -- create_users"
@@ -88,9 +95,16 @@ tasks:
   docker:up:
     desc: Start PostgreSQL + migrations + API in Docker
     cmds:
-      - docker compose up --build
+      - docker compose -f docker/docker-compose.yml up --build
+
+  docker:check-ignore:
+    desc: List what the build context copies into the image; .env and .git must NOT appear
+    cmds:
+      # The trailing "." is the build context (repo root); docker build fails without it.
+      - docker build -f docker/Dockerfile --target build -t back_end_core-context-check .
+      - docker run --rm back_end_core-context-check ls -a /src
 
   docker:down:
     desc: Stop the Docker stack (add -- -v to also delete the database volume)
     cmds:
-      - docker compose down {{.CLI_ARGS}}
+      - docker compose -f docker/docker-compose.yml down {{.CLI_ARGS}}

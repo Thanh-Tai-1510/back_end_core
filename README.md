@@ -49,14 +49,15 @@ Sau đó:
 ## 2. Yêu cầu
 
 | Phần mềm | Phiên bản | Bắt buộc | Cài đặt |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Go | 1.27.4+ | Có | <https://go.dev/dl> |
 | PostgreSQL | 14+ | Có (hoặc dùng Docker) | |
 | Task | v3 | Nên có | `go install github.com/go-task/task/v3/cmd/task@latest` |
 | migrate CLI | v4 | Có | `go install -tags "postgres" github.com/golang-migrate/migrate/v4/cmd/migrate@latest` |
 | swag | v1.16+ | Khi sửa API | `go install github.com/swaggo/swag/cmd/swag@latest` |
 | Docker | bất kỳ | Không | Chạy cả stack bằng một lệnh |
-| golangci-lint | v2 | Không | <https://golangci-lint.run> (CI đã chạy sẵn) |
+| golangci-lint | v2 | Có (cho `task check`) | `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest` |
+| govulncheck | mới nhất | Có (cho `task check`) | `go install golang.org/x/vuln/cmd/govulncheck@latest` |
 
 Các công cụ cài bằng `go install` nằm trong `%USERPROFILE%\go\bin`. Thư mục này phải có trong `PATH`.
 
@@ -67,10 +68,10 @@ Các công cụ cài bằng `go install` nằm trong `%USERPROFILE%\go\bin`. Th�
 ### Cách A: Docker (không cần cài PostgreSQL)
 
 ```powershell
-task docker:up        # hoặc: docker compose up --build
+task docker:up        # hoặc: docker compose -f docker/docker-compose.yml up --build
 ```
 
-Lệnh này dựng PostgreSQL, chạy migration rồi khởi động API ở <http://localhost:8765>. PostgreSQL của Docker mở ở cổng **5433** trên máy, để không đụng PostgreSQL có sẵn.
+Lệnh này dựng PostgreSQL, chạy migration rồi khởi động API ở <http://localhost:8765>. PostgreSQL của Docker mở ở cổng **5433** trên máy, để không đụng PostgreSQL có sẵn. Cả hai cổng chỉ mở ở `127.0.0.1`: máy khác trong mạng LAN không truy cập được.
 
 ### Cách B: Chạy trực tiếp với PostgreSQL có sẵn
 
@@ -100,10 +101,10 @@ Trong PowerShell phải gõ `curl.exe`, vì `curl` là alias của `Invoke-WebRe
 Toàn bộ cấu hình đọc từ **biến môi trường**, một lần lúc khởi động (`internal/platform/config`). Khi dev, biến được nạp từ file `.env`. Trên server thật thì set trực tiếp qua Docker, systemd hoặc hosting. Biến môi trường có sẵn **luôn thắng** giá trị trong `.env`.
 
 | Biến | Bắt buộc | Mặc định | Ý nghĩa |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `APP_ENV` | Không | `dev` | `dev` hoặc `prod`. `prod` thì log JSON, Gin release mode, tắt Swagger, bật HSTS. Giá trị khác thì server **dừng ngay**. |
 | `HTTP_PORT` | Không | `8765` | Cổng server lắng nghe. |
-| `CORS_ALLOWED_ORIGINS` | Không | rỗng | Origin của trình duyệt được gọi API, cách nhau bằng dấu phẩy. Rỗng = tắt CORS. `*` = mọi origin (chỉ dùng khi dev). |
+| `CORS_ALLOWED_ORIGINS` | Không | rỗng | Origin của trình duyệt được gọi API, cách nhau bằng dấu phẩy. Rỗng = tắt CORS. `*` = mọi origin, **chỉ dùng khi dev**: prod gặp `*` thì server **dừng ngay**. |
 | `TRUSTED_PROXIES` | Không | rỗng | IP/CIDR của nginx hay load balancer được tin header `X-Forwarded-For`. Rỗng = không tin ai. |
 | `PG_USER` | **Có** | | User PostgreSQL. |
 | `PG_PASSWORD` | Không | rỗng | Mật khẩu PostgreSQL. |
@@ -111,14 +112,15 @@ Toàn bộ cấu hình đọc từ **biến môi trường**, một lần lúc k
 | `PG_PORT` | Không | `5432` | Cổng PostgreSQL. |
 | `PG_DATABASE` | **Có** | | Tên database. |
 | `PG_SCHEMA` | Không | `public` | Schema mặc định (`search_path`). Schema phải có sẵn trước khi chạy migration. |
-| `PG_SSLMODE` | Không | `prefer` | `disable`, `require`, `verify-ca`, `verify-full`… DB nằm trên mạng thì dùng `require` trở lên. |
+| `PG_SSLMODE` | Không | `prefer` | `disable`, `require`, `verify-ca`, `verify-full`… DB nằm trên mạng thì dùng `require` trở lên. **Prod từ chối `disable`/`allow`/`prefer`**: server dừng ngay lúc khởi động. |
+| `PG_MAX_CONNS` | Không | `10` | Số kết nối tối đa của pool cho **một** instance (1–1000). (số instance × giá trị) phải nhỏ hơn `max_connections` của PostgreSQL (mặc định 100). |
 
 Thiếu biến bắt buộc, hoặc giá trị sai định dạng, thì server **dừng ngay lúc khởi động**. Lỗi cấu hình lộ ra sớm thay vì đến lúc có request mới hỏng.
 
 ### Config hay settings?
 
 | | Config (biến môi trường) | Settings (bảng `settings`) |
-|---|---|---|
+| --- | --- | --- |
 | Đọc khi nào | Một lần lúc khởi động | Lúc runtime |
 | Muốn đổi | Sửa env và **restart** | Gọi API, **có hiệu lực ngay** |
 | Chứa gì | Hạ tầng, **bí mật** (mật khẩu, khóa) | Giá trị nghiệp vụ admin cần chỉnh |
@@ -155,9 +157,11 @@ back_end_core/
 │       ├── health/                 # /health (sống) và /health/ready (sẵn sàng)
 │       └── setting/                # Module MẪU: CRUD key/value đầy đủ các tầng
 ├── docs/                           # Swagger sinh tự động bởi `task swag` — không sửa tay
-├── .github/workflows/ci.yml        # CI: gofmt, vet, build, test -race, golangci-lint
-├── Dockerfile                      # Build 2 tầng → image distroless chỉ chứa binary
-├── docker-compose.yml              # PostgreSQL + migrate + API cho dev
+├── .github/workflows/ci.yml        # CI: gofmt, vet, build, test -race, govulncheck, golangci-lint
+├── docker/                         # Mọi thứ Docker; build context luôn là gốc repo
+│   ├── Dockerfile                  # Build 2 tầng → image distroless chỉ chứa binary
+│   ├── Dockerfile.dockerignore     # Loại .env, .git… khỏi build — phải nằm cạnh Dockerfile
+│   └── docker-compose.yml          # PostgreSQL + migrate + API cho dev, chỉ mở ở 127.0.0.1
 ├── Taskfile.yml                    # Lệnh tắt: task run, task check, task migrate:up…
 ├── .golangci.yml                   # Cấu hình linter
 ├── .env.example                    # Cấu hình mẫu — có commit
@@ -186,7 +190,7 @@ cmd/api  ──▶  modules/*  ──▶  platform/*
 
 ```go
 type Module interface {
-	RegisterRoutes(r *gin.RouterGroup)
+ RegisterRoutes(r *gin.RouterGroup)
 }
 ```
 
@@ -196,8 +200,8 @@ Module được lắp trong `main.go`:
 deps := platform.Deps{Config: cfg, Log: l, DB: pool}
 
 srv := server.New(cfg, l,
-	health.New(pool),
-	setting.New(deps),
+ health.New(pool),
+ setting.New(deps),
 )
 ```
 
@@ -215,7 +219,7 @@ main()
      ├─ server.New(...)    middleware + module
      ├─ ListenAndServe     chạy trong goroutine
      └─ chờ: server lỗi  HOẶC  có tín hiệu tắt
-           → srv.Shutdown(10s): ngừng nhận request mới, chờ request đang chạy xong
+           → srv.Shutdown(15s): ngừng nhận request mới, chờ request đang chạy xong
            → pool.Close()
 ```
 
@@ -283,7 +287,7 @@ Không import thẳng. Module **tự khai báo interface** thứ mình cần, r�
 ```go
 // trong package menu
 type permissionChecker interface {
-	Can(ctx context.Context, userID int64, perm string) bool
+ Can(ctx context.Context, userID int64, perm string) bool
 }
 ```
 
@@ -311,12 +315,12 @@ API danh sách luôn trả:
 { "data": { "items": [ ... ], "page": 1, "page_size": 20, "total": 57 } }
 ```
 
-Tham số `?page=` (mặc định 1) và `?page_size=` (mặc định 20, tối đa 100). `items` luôn là mảng, **không bao giờ** `null`.
+Tham số `?page=` (mặc định 1, tối đa 10.000) và `?page_size=` (mặc định 20, tối đa 100). Trang quá sâu làm PostgreSQL phải đọc rồi bỏ qua rất nhiều dòng; bảng lớn nên dùng phân trang keyset. `items` luôn là mảng, **không bao giờ** `null`.
 
 ### 8.3 Mã lỗi (`internal/platform/apperror`)
 
 | Hàm | HTTP | `code` | Dùng khi |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `BadRequest` | 400 | `BAD_REQUEST` | Dữ liệu sai hoặc thiếu |
 | `Unauthorized` | 401 | `UNAUTHORIZED` | Chưa đăng nhập, token sai/hết hạn |
 | `Forbidden` | 403 | `FORBIDDEN` | Không có quyền |
@@ -334,7 +338,7 @@ Tham số `?page=` (mặc định 1) và `?page_size=` (mặc định 20, tối 
 ### 8.4 Endpoint hiện có
 
 | Method | Đường dẫn | Mô tả |
-|---|---|---|
+| --- | --- | --- |
 | `GET` | `/api/v1/health` | Liveness: process còn sống |
 | `GET` | `/api/v1/health/ready` | Readiness: kết nối được DB (503 nếu không) |
 | `GET` | `/api/v1/settings` | Danh sách, có phân trang |
@@ -345,6 +349,19 @@ Tham số `?page=` (mặc định 1) và `?page_size=` (mặc định 20, tối 
 
 > ⚠️ Chưa có xác thực: đừng mở các endpoint `settings` ra internet trước khi có module `auth`.
 
+### 8.5 Quy tắc dữ liệu gửi lên (contract)
+
+Hai quy tắc dưới đây là **contract** với client (n8n). Đổi chúng là đổi API.
+
+- **Không gửi field lạ trong JSON body.** Field không có trong request DTO bị trả `400 BAD_REQUEST`, ví dụ `unknown field "descripton" in request body`. Gõ sai tên field sẽ báo lỗi ngay thay vì âm thầm mất dữ liệu. Đừng gửi lại nguyên object vừa `GET` (có `created_at`, `updated_at`) vào `PUT`.
+- **Key của settings** (và mọi mã dùng trong URL có tag `identifier`) chỉ gồm chữ thường, số, `_`, `.`, `-`, bắt đầu bằng chữ hoặc số, tối đa 100 ký tự. Ví dụ hợp lệ: `site_name`, `invoice.due_days`. Không hợp lệ: `siteName`, `site name`, `a/b`.
+
+Trước khi đổi quy tắc trên DB đang chạy, kiểm tra key cũ:
+
+```sql
+SELECT key FROM settings WHERE key !~ '^[a-z0-9][a-z0-9_.-]*$';
+```
+
 ---
 
 ## 9. Middleware
@@ -352,15 +369,15 @@ Tham số `?page=` (mặc định 1) và `?page_size=` (mặc định 20, tối 
 Thứ tự trong `server.go` (từ ngoài vào trong):
 
 | Middleware | Tác dụng |
-|---|---|
+| --- | --- |
 | `RequestID` | Gắn ID cho mỗi request. Dùng lại `X-Request-ID` của client nếu hợp lệ, trả lại trong header response. |
 | `Logger` | Một dòng log mỗi request: method, path, route, status, latency, IP, lỗi thật. |
 | `Recover` | Panic → 500 JSON + log kèm stack. Server không chết. |
-| `SecurityHeaders` | `nosniff`, `X-Frame-Options`, `Referrer-Policy`, CSP; HSTS khi prod. |
+| `SecurityHeaders` | `nosniff`, `X-Frame-Options`, `Referrer-Policy`, CSP, `Cache-Control: no-store` (không cho trình duyệt/proxy lưu dữ liệu API); HSTS khi prod. |
 | `CORS` | Cho phép trình duyệt từ `CORS_ALLOWED_ORIGINS`, trả lời preflight `OPTIONS`. |
 | `BodyLimit` | Chặn body > 1 MiB (413), chống làm tràn RAM. |
 
-Server còn có timeout (`ReadHeaderTimeout` 5s, `ReadTimeout` 30s, `WriteTimeout` 60s, `IdleTimeout` 120s). Việc chạy lâu hơn 60s phải đưa sang background job.
+Server còn có timeout (`ReadHeaderTimeout` 5s, `ReadTimeout` 30s, `WriteTimeout` 60s, `IdleTimeout` 120s). Việc chạy lâu hơn 60s phải đưa sang background job. `WriteTimeout` **không** hủy context của request, nên mỗi câu SQL còn bị PostgreSQL tự cắt sau 30s (`statement_timeout`), để query treo không giữ kết nối của pool.
 
 Middleware nghiệp vụ (xác thực, phân quyền) **không** đặt ở đây, mà nằm trong module `auth` / `permission`.
 
@@ -371,7 +388,7 @@ Middleware nghiệp vụ (xác thực, phân quyền) **không** đặt ở đâ
 `log/slog`, khởi tạo trong `internal/platform/logger`.
 
 | `APP_ENV` | Dạng | Mức thấp nhất |
-|---|---|---|
+| --- | --- | --- |
 | `dev` | Text dễ đọc | `Debug` |
 | `prod` | JSON cho công cụ giám sát | `Info` |
 
@@ -388,7 +405,8 @@ l.Error("connect failed", "err", err)
 
 ## 11. Database và migrations
 
-- Driver **pgx v5** với connection pool. `search_path` = `PG_SCHEMA`.
+- Driver **pgx v5** với connection pool tối đa `PG_MAX_CONNS` kết nối. `search_path` = `PG_SCHEMA`.
+- Mỗi câu SQL tối đa 30s (`statement_timeout`), luôn nhỏ hơn `WriteTimeout` 60s. Migration chạy qua migrate CLI nên không bị giới hạn này.
 - `context.Context` đi từ request xuống tận câu SQL: client hủy thì truy vấn dừng theo.
 - **Transaction mở ở tầng service** bằng `database.WithTx`. Repository nhận `database.DBTX`, nên cùng một hàm chạy được cả trong và ngoài transaction. Một câu SQL đơn lẻ đã atomic, nên không cần transaction.
 - Lỗi DB không mong đợi được bọc (`fmt.Errorf("...: %w", err)`) rồi trả lên. Client thấy 500, log thấy nguyên nhân.
@@ -412,9 +430,10 @@ task migrate:version                  # đang ở version nào
 ## 12. Lệnh thường dùng
 
 | Lệnh | Tác dụng |
-|---|---|
+| --- | --- |
 | `task run` | Chạy server |
-| `task check` | fmt + vet + build + test. **Chạy trước mỗi lần commit** |
+| `task check` | fmt + vet + build + test + lint + govulncheck. **Chạy trước mỗi lần commit** |
+| `task vuln` | Quét lỗ hổng đã công bố trong thư viện và Go stdlib (`govulncheck`) |
 | `task test` | Chạy test |
 | `task lint` | golangci-lint |
 | `task swag` | Sinh lại Swagger sau khi đổi annotation |
@@ -432,7 +451,7 @@ task migrate:version                  # đang ở version nào
 ### Docker (khuyến nghị)
 
 ```powershell
-docker build -t back_end_core .
+docker build -f docker/Dockerfile -t back_end_core .
 docker run --rm -p 8765:8765 -e APP_ENV=prod -e PG_HOST=... -e PG_USER=... -e PG_PASSWORD=... -e PG_DATABASE=... -e PG_SSLMODE=require back_end_core
 ```
 
@@ -452,6 +471,8 @@ Trên server không cần cài Go và không cần file `.env`.
 - [ ] `PG_SSLMODE=require` (hoặc `verify-full`), mật khẩu thật, không lấy từ `.env.example`
 - [ ] `CORS_ALLOWED_ORIGINS` chỉ gồm domain frontend thật, **không** `*`
 - [ ] `TRUSTED_PROXIES` khớp với nginx/load balancer (nếu có)
+- [ ] `PG_MAX_CONNS` × số instance < `max_connections` của PostgreSQL
+- [ ] Thời gian chờ khi tắt của nền tảng (`stop_grace_period`, `terminationGracePeriodSeconds`) > 15s
 - [ ] Đã `migrate up`
 - [ ] `GET /api/v1/health/ready` trả `200`
 - [ ] Có module `auth` trước khi mở API ra internet
@@ -488,7 +509,7 @@ Trên server không cần cài Go và không cần file `.env`.
 ## 15. Xử lý sự cố
 
 | Triệu chứng | Nguyên nhân | Cách xử lý |
-|---|---|---|
+| --- | --- | --- |
 | `missing PG_USER, PG_HOST or PG_DATABASE` | Không thấy `.env` hoặc thiếu biến | Đặt `.env` ở gốc repo, chạy lệnh từ gốc repo. |
 | `connect database: ping database at ...` | Sai host/port/mật khẩu, DB tắt, firewall | Kiểm tra `PG_*`. Thử kết nối bằng DBeaver/psql. |
 | `listen: ... address already in use` | Cổng đang bị chiếm (thường do chạy 2 bản) | Tắt bản cũ hoặc đổi `HTTP_PORT`. |

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,11 +22,23 @@ import (
 // without registering the tag-name func twice.
 var setupOnce sync.Once
 
-// SetupValidator makes validation errors report the json/form/uri name of a
-// field ("email") instead of the Go struct field name ("Email").
-// Call it once at startup, before any request is bound.
+// identifierRe: lowercase letters, digits, '_', '.', '-'; must start with a letter or digit.
+// Safe in URLs without escaping and fits prefixed keys like "invoice.due_days".
+var identifierRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*$`)
+
+// SetupValidator configures request binding for the whole process:
+//   - validation errors report the json/form/uri name of a field ("email")
+//     instead of the Go struct field name ("Email");
+//   - the shared `identifier` tag is registered (see identifierRe);
+//   - JSON bodies with unknown fields are rejected with 400.
+//
+// Call it once at startup, before any request is bound. Tests that bind a struct
+// using `identifier` must call it too, or the validator panics on the unknown tag.
 func SetupValidator() {
 	setupOnce.Do(func() {
+		// Reject unknown JSON fields: a typo like "descripton" fails loudly with 400
+		// instead of silently dropping data. Contract change: callers must not send extras.
+		binding.EnableDecoderDisallowUnknownFields = true
 		v, ok := binding.Validator.Engine().(*validator.Validate)
 		if !ok {
 			return
@@ -38,6 +51,10 @@ func SetupValidator() {
 				}
 			}
 			return f.Name
+		})
+		// The pattern is a constant, so registration cannot fail at runtime.
+		_ = v.RegisterValidation("identifier", func(fl validator.FieldLevel) bool {
+			return identifierRe.MatchString(fl.Field().String())
 		})
 	})
 }
@@ -103,6 +120,10 @@ func translate(err error) error {
 	case errors.As(err, &numErr):
 		return apperror.BadRequest("query parameter must be a number")
 
+	// encoding/json reports this as a plain error: `json: unknown field "x"`.
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		return apperror.BadRequest(strings.TrimPrefix(err.Error(), "json: ") + " in request body")
+
 	default:
 		return apperror.BadRequest("invalid request data")
 	}
@@ -137,6 +158,8 @@ func fieldMessage(fe validator.FieldError) string {
 		return fmt.Sprintf("%s must be one of: %s", field, fe.Param())
 	case "excludesall":
 		return fmt.Sprintf("%s must not contain any of: %s", field, fe.Param())
+	case "identifier":
+		return field + " may contain only lowercase letters, digits, '_', '.', '-' and must start with a letter or digit"
 	default:
 		return fmt.Sprintf("%s is invalid (%s)", field, fe.Tag())
 	}

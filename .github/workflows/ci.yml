@@ -1,0 +1,37 @@
+# Runs on every push/PR: the same checks as `task check`, plus race detector,
+# lint and known-vulnerability scan.
+name: ci
+
+on:
+  push:
+    branches: [main, Golang]
+  pull_request:
+
+permissions:
+  contents: read # least privilege: CI only needs to read the code
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod # single source of truth for the Go version
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "Not gofmt-ed:"; echo "$unformatted"; exit 1; fi
+
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test -race ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      - uses: golangci/golangci-lint-action@v8 # v7+ is required for .golangci.yml "version: 2"
+        with:
+          version: latest

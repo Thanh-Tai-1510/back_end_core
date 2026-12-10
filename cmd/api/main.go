@@ -18,6 +18,9 @@ import (
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/server"
 )
 
+// shutdownTimeout is how long in-flight requests get to finish after SIGTERM.
+const shutdownTimeout = 15 * time.Second
+
 // @title        back_end_core API
 // @version      1.0
 // @description  REST API built on the back_end_core template
@@ -79,8 +82,9 @@ func run(cfg *config.Config, l *slog.Logger) error {
 		l.Info("shutdown signal received, draining in-flight requests")
 	}
 
-	// New context: ctx is already cancelled. Give in-flight requests up to 10s.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Must be shorter than the orchestrator's grace period (docker-compose
+	// stop_grace_period: 20s, Kubernetes default: 30s), or the process is SIGKILLed mid-drain.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 
 	// Shutdown stops accepting connections and waits for active requests to finish.
