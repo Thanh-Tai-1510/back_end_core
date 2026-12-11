@@ -1,142 +1,89 @@
-package httpx
+package httpx_test
 
 import (
-	"encoding/json"
+	"bytes"
+	"context"
 	"errors"
-	"fmt"
+	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/apperror"
-	"github.com/gin-gonic/gin"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/auth"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/httpx"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/server"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/server/servertest"
+	"github.com/danielgtaylor/huma/v2"
 )
 
-const genericMsg = "internal server error, please try again later"
+// errModule has one operation per kind of error a handler can return.
+type errModule struct{}
 
-type errorJSON struct {
-	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-func TestError(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	tests := []struct {
-		name       string
-		err        error
-		wantStatus int
-		wantCode   string
-		wantMsg    string
-	}{
-		{"app error passes through", apperror.NotFound("setting not found"), http.StatusNotFound, "NOT_FOUND", "setting not found"},
-		{"wrapped app error is found", fmt.Errorf("service: %w", apperror.Conflict("duplicate")), http.StatusConflict, "CONFLICT", "duplicate"},
-		{"plain error is hidden", errors.New("password authentication failed for user n8n"), http.StatusInternalServerError, "INTERNAL", genericMsg},
-		{"internal app error is hidden", apperror.Internal("db at 10.0.0.1 is down"), http.StatusInternalServerError, "INTERNAL", genericMsg},
-		{"503 passes through", apperror.ServiceUnavailable("database is not reachable"), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "database is not reachable"},
-		{"nil error becomes 500", nil, http.StatusInternalServerError, "INTERNAL", genericMsg},
+func (errModule) RegisterRoutes(api huma.API) {
+	reg := func(path string, err error) {
+		huma.Register(api, huma.Operation{OperationID: strings.Trim(path, "/"), Method: http.MethodGet, Path: path, Metadata: auth.Public()},
+			func(context.Context, *struct{}) (*httpx.Response[string], error) { return nil, err })
 	}
+	reg("/plain", errors.New("pq: password authentication failed for 10.0.0.1"))
+	reg("/notfound", apperror.NotFound("thing not found"))
+	reg("/internal", apperror.Internal("secret detail").WithCause(errors.New("root cause")))
+	reg("/unavailable", apperror.ServiceUnavailable("database is not reachable").WithCause(errors.New("dial 10.0.0.1")))
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(w)
-
-			Error(c, tt.err)
-
-			if w.Code != tt.wantStatus {
-				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
-			}
-			var body errorJSON
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-				t.Fatalf("response is not JSON: %v (%s)", err, w.Body.String())
-			}
-			if body.Error.Code != tt.wantCode || body.Error.Message != tt.wantMsg {
-				t.Errorf("error = %+v, want code %q message %q", body.Error, tt.wantCode, tt.wantMsg)
-			}
-			// The real error must be recorded for the Logger middleware.
-			if len(c.Errors) != 1 {
-				t.Errorf("c.Errors has %d entries, want 1", len(c.Errors))
-			}
-			if !c.IsAborted() {
-				t.Error("context should be aborted")
-			}
+	huma.Register(api, huma.Operation{OperationID: "ok", Method: http.MethodPost, Path: "/ok", Metadata: auth.Public(), DefaultStatus: http.StatusCreated},
+		func(context.Context, *struct{}) (*httpx.Response[httpx.PageResult[int]], error) {
+			return httpx.OK(httpx.NewPageResult[int](nil, httpx.PageQuery{Page: 1, PageSize: 20}, 0)), nil
 		})
-	}
 }
 
-func TestOKAndCreated(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	OK(c, map[string]int{"a": 1})
-	if w.Code != http.StatusOK || w.Body.String() != `{"data":{"a":1}}` {
-		t.Errorf("OK wrote %d %s", w.Code, w.Body.String())
-	}
-
-	w = httptest.NewRecorder()
-	c, _ = gin.CreateTestContext(w)
-	Created(c, map[string]int{"a": 1})
-	if w.Code != http.StatusCreated {
-		t.Errorf("Created wrote status %d", w.Code)
-	}
-}
-
-func TestNewPageResultNeverNull(t *testing.T) {
-	var none []string // nil slice, as a repository returns for zero rows
-	b, err := json.Marshal(NewPageResult(none, PageQuery{Page: 1, PageSize: 20}, 0))
+func TestErrors(t *testing.T) {
+	var logs bytes.Buffer
+	api, err := server.New(server.Options{Config: servertest.Config(), Log: slog.New(slog.NewTextHandler(&logs, nil))}, errModule{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"items":[]`) {
-		t.Errorf("got %s, want items to be []", b)
+	h := api.Server.Handler
+
+	tests := []struct {
+		path     string
+		status   int
+		body     string
+		mustHide string
+		logged   string
+	}{
+		{"/plain", 500, `{"error":{"code":"INTERNAL","message":"internal server error, please try again later"}}`, "10.0.0.1", "password authentication failed"},
+		{"/notfound", 404, `{"error":{"code":"NOT_FOUND","message":"thing not found"}}`, "", ""},
+		{"/internal", 500, `"code":"INTERNAL"`, "secret detail", "root cause"},
+		{"/unavailable", 503, `{"error":{"code":"SERVICE_UNAVAILABLE","message":"database is not reachable"}}`, "10.0.0.1", "dial 10.0.0.1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			logs.Reset()
+			w := servertest.Do(h, http.MethodGet, "/api/v1"+tt.path, "", false)
+			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.body) {
+				t.Errorf("got %d %s, want %d containing %s", w.Code, w.Body.String(), tt.status, tt.body)
+			}
+			if tt.mustHide != "" && strings.Contains(w.Body.String(), tt.mustHide) {
+				t.Errorf("internal detail %q leaked: %s", tt.mustHide, w.Body.String())
+			}
+			if tt.logged != "" && !strings.Contains(logs.String(), tt.logged) {
+				t.Errorf("log %q does not record the cause %q", logs.String(), tt.logged)
+			}
+		})
 	}
 }
 
-func TestBindPage(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	tests := []struct {
-		query      string
-		wantErr    bool
-		wantPage   int
-		wantSize   int
-		wantOffset int
-	}{
-		{"", false, 1, 20, 0},
-		{"?page=3&page_size=10", false, 3, 10, 20},
-		{"?page_size=100", false, 1, 100, 0},
-		{"?page_size=101", true, 0, 0, 0},
-		{"?page=0", false, 1, 20, 0}, // 0 means "not set" → default
-		{"?page=-1", true, 0, 0, 0},
-		{"?page=abc", true, 0, 0, 0},
+func TestOKShape(t *testing.T) {
+	api := servertest.New(t, auth.Config{}, errModule{})
+	w := servertest.Do(api.Server.Handler, http.MethodPost, "/api/v1/ok", "", false)
+	want := `{"data":{"items":[],"page":1,"page_size":20,"total":0}}`
+	if w.Code != http.StatusCreated || strings.TrimSpace(w.Body.String()) != want {
+		t.Errorf("got %d %s, want 201 %s", w.Code, w.Body.String(), want)
 	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.query, func(t *testing.T) {
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest(http.MethodGet, "/"+tt.query, nil)
-
-			q, err := BindPage(c)
-
-			if tt.wantErr {
-				var appErr *apperror.AppError
-				if !errors.As(err, &appErr) || appErr.Status != http.StatusBadRequest {
-					t.Fatalf("want 400 AppError, got %v", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if q.Page != tt.wantPage || q.PageSize != tt.wantSize || q.Offset() != tt.wantOffset {
-				t.Errorf("got page=%d size=%d offset=%d, want %d %d %d",
-					q.Page, q.PageSize, q.Offset(), tt.wantPage, tt.wantSize, tt.wantOffset)
-			}
-		})
+func TestPageOffset(t *testing.T) {
+	if got := (httpx.PageQuery{Page: 3, PageSize: 20}).Offset(); got != 40 {
+		t.Errorf("Offset = %d, want 40", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/config"
@@ -29,7 +30,34 @@ type DBTX interface {
 
 // Connect creates a connection pool and verifies it with a ping,
 // so the app fails at startup instead of on the first request.
-func Connect(ctx context.Context, cfg config.DB) (*pgxpool.Pool, error) {
+// loc becomes the TimeZone of every connection, so timestamptz values come back
+// with that offset (e.g. +07:00) and now() is evaluated in it.
+func Connect(ctx context.Context, cfg config.DB, loc *time.Location) (*pgxpool.Pool, error) {
+	poolCfg, err := PoolConfig(cfg, loc)
+	if err != nil {
+		return nil, err
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return nil, fmt.Errorf("create database pool: %w", err)
+	}
+
+	// NewWithConfig connects lazily; Ping forces a real connection now.
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		// Only host:port in the message, never the DSN (it holds the password).
+		return nil, fmt.Errorf("ping database at %s: %w", net.JoinHostPort(cfg.PGHost, cfg.PGPort), err)
+	}
+
+	return pool, nil
+}
+
+// PoolConfig builds the pgx pool configuration without connecting. Tests and the
+// worker reuse it so every process talks to PostgreSQL with the same settings.
+func PoolConfig(cfg config.DB, loc *time.Location) (*pgxpool.Config, error) {
 	addr := net.JoinHostPort(cfg.PGHost, cfg.PGPort)
 
 	// Build the DSN with net/url so special characters in the password
@@ -48,8 +76,12 @@ func Connect(ctx context.Context, cfg config.DB) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("parse database config: %w", err)
 	}
 
-	// Unqualified table names resolve to PG_SCHEMA on every connection.
-	poolCfg.ConnConfig.RuntimeParams["search_path"] = cfg.PGSchema
+	// Unqualified table names resolve to the first PG_SCHEMA entry that has them.
+	// Entries are validated in config.Load (lowercase identifiers only).
+	poolCfg.ConnConfig.RuntimeParams["search_path"] = strings.Join(cfg.PGSearchPath, ",")
+	if loc != nil {
+		poolCfg.ConnConfig.RuntimeParams["TimeZone"] = loc.String()
+	}
 	// PostgreSQL itself aborts any statement running longer than statementTimeout.
 	// Needed because http.Server's WriteTimeout does NOT cancel the request context:
 	// without this, a stuck query keeps holding a pool connection after the client gave up.
@@ -60,21 +92,7 @@ func Connect(ctx context.Context, cfg config.DB) (*pgxpool.Pool, error) {
 	poolCfg.MaxConnLifetime = time.Hour
 	poolCfg.MaxConnIdleTime = 5 * time.Minute
 
-	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
-	if err != nil {
-		return nil, fmt.Errorf("create database pool: %w", err)
-	}
-
-	// NewWithConfig connects lazily; Ping forces a real connection now.
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
-		pool.Close()
-		// Only host:port in the message, never the DSN (it holds the password).
-		return nil, fmt.Errorf("ping database at %s: %w", addr, err)
-	}
-
-	return pool, nil
+	return poolCfg, nil
 }
 
 // WithTx runs fn in a transaction: it commits when fn returns nil and rolls back otherwise.

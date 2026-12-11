@@ -41,9 +41,9 @@ func Recover(l *slog.Logger) gin.HandlerFunc {
 				return
 			}
 
-			// A plain error (not *AppError) → httpx.Error answers with a generic 500
+			// A plain error (not *AppError) → httpx.AbortGin answers with a generic 500
 			// and never leaks the panic message to the client.
-			httpx.Error(c, fmt.Errorf("panic: %v", rec))
+			httpx.AbortGin(c, fmt.Errorf("panic: %v", rec))
 		}()
 
 		c.Next()

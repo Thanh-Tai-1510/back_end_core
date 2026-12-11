@@ -1,129 +1,65 @@
 package setting
 
 import (
+	"context"
+
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/httpx"
-	"github.com/gin-gonic/gin"
 )
 
-// handler only does HTTP: bind input → call service → write response.
+// handler only does HTTP: take the bound input → call service → wrap the response.
+// huma has already validated every field against the struct tags in dto.go.
 type handler struct {
 	svc *service
 }
 
-// list godoc
-// @Summary  List settings
-// @Tags     settings
-// @Produce  json
-// @Param    page       query  int  false  "Page number (default 1)"
-// @Param    page_size  query  int  false  "Items per page (default 20, max 100)"
-// @Success  200  {object}  object{data=object{items=[]settingResponse,page=int,page_size=int,total=int}}
-// @Router   /settings [get]
-func (h *handler) list(c *gin.Context) {
-	q, err := httpx.BindPage(c)
-	if err != nil {
-		httpx.Error(c, err)
-		return
-	}
-
-	items, total, err := h.svc.list(c.Request.Context(), q.PageSize, q.Offset())
-	if err != nil {
-		httpx.Error(c, err)
-		return
-	}
-	httpx.OK(c, httpx.NewPageResult(items, q, total))
+type listInput struct {
+	httpx.PageQuery
 }
 
-// get godoc
-// @Summary  Get one setting by key
-// @Tags     settings
-// @Produce  json
-// @Param    key  path  string  true  "Setting key"
-// @Success  200  {object}  object{data=settingResponse}
-// @Router   /settings/{key} [get]
-func (h *handler) get(c *gin.Context) {
-	var uri settingKeyURI
-	if err := httpx.BindURI(c, &uri); err != nil {
-		httpx.Error(c, err)
-		return
-	}
-
-	res, err := h.svc.get(c.Request.Context(), uri.Key)
+func (h *handler) list(ctx context.Context, in *listInput) (*httpx.Response[httpx.PageResult[settingResponse]], error) {
+	items, total, err := h.svc.list(ctx, in.PageSize, in.Offset())
 	if err != nil {
-		httpx.Error(c, err)
-		return
+		return nil, err
 	}
-	httpx.OK(c, res)
+	return httpx.OK(httpx.NewPageResult(items, in.PageQuery, total)), nil
 }
 
-// create godoc
-// @Summary  Create a setting
-// @Tags     settings
-// @Accept   json
-// @Produce  json
-// @Param    body  body  createSettingRequest  true  "New setting"
-// @Success  201  {object}  object{data=settingResponse}
-// @Router   /settings [post]
-func (h *handler) create(c *gin.Context) {
-	var req createSettingRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Error(c, err)
-		return
-	}
-
-	res, err := h.svc.create(c.Request.Context(), req)
+func (h *handler) get(ctx context.Context, in *keyPath) (*httpx.Response[settingResponse], error) {
+	res, err := h.svc.get(ctx, in.Key)
 	if err != nil {
-		httpx.Error(c, err)
-		return
+		return nil, err
 	}
-	httpx.Created(c, res)
+	return httpx.OK(res), nil
 }
 
-// update godoc
-// @Summary  Replace a setting's value and description
-// @Tags     settings
-// @Accept   json
-// @Produce  json
-// @Param    key   path  string                true  "Setting key"
-// @Param    body  body  updateSettingRequest  true  "New value"
-// @Success  200  {object}  object{data=settingResponse}
-// @Router   /settings/{key} [put]
-func (h *handler) update(c *gin.Context) {
-	var uri settingKeyURI
-	if err := httpx.BindURI(c, &uri); err != nil {
-		httpx.Error(c, err)
-		return
-	}
-	var req updateSettingRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Error(c, err)
-		return
-	}
-
-	res, err := h.svc.update(c.Request.Context(), uri.Key, req)
-	if err != nil {
-		httpx.Error(c, err)
-		return
-	}
-	httpx.OK(c, res)
+type createInput struct {
+	Body createSettingRequest
 }
 
-// delete godoc
-// @Summary  Delete a setting
-// @Tags     settings
-// @Produce  json
-// @Param    key  path  string  true  "Setting key"
-// @Success  200  {object}  object{data=deleteSettingResponse}
-// @Router   /settings/{key} [delete]
-func (h *handler) delete(c *gin.Context) {
-	var uri settingKeyURI
-	if err := httpx.BindURI(c, &uri); err != nil {
-		httpx.Error(c, err)
-		return
+func (h *handler) create(ctx context.Context, in *createInput) (*httpx.Response[settingResponse], error) {
+	res, err := h.svc.create(ctx, in.Body)
+	if err != nil {
+		return nil, err
 	}
+	return httpx.OK(res), nil
+}
 
-	if err := h.svc.delete(c.Request.Context(), uri.Key); err != nil {
-		httpx.Error(c, err)
-		return
+type updateInput struct {
+	keyPath
+	Body updateSettingRequest
+}
+
+func (h *handler) update(ctx context.Context, in *updateInput) (*httpx.Response[settingResponse], error) {
+	res, err := h.svc.update(ctx, in.Key, in.Body)
+	if err != nil {
+		return nil, err
 	}
-	httpx.OK(c, deleteSettingResponse{Key: uri.Key})
+	return httpx.OK(res), nil
+}
+
+func (h *handler) delete(ctx context.Context, in *keyPath) (*httpx.Response[deleteSettingResponse], error) {
+	if err := h.svc.delete(ctx, in.Key); err != nil {
+		return nil, err
+	}
+	return httpx.OK(deleteSettingResponse{Key: in.Key}), nil
 }

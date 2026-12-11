@@ -4,15 +4,16 @@ package health
 
 import (
 	"context"
-	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/apperror"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/auth"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/httpx"
-	"github.com/gin-gonic/gin"
+	"github.com/danielgtaylor/huma/v2"
 )
 
-// pinger is all health needs from the database; *pgxpool.Pool satisfies it.
+// pinger is all health needs from a dependency; *pgxpool.Pool satisfies it.
 // Declaring the interface here keeps this module free of pgx and easy to test with a fake.
 type pinger interface {
 	Ping(ctx context.Context) error
@@ -28,42 +29,43 @@ func New(db pinger) *Module {
 	return &Module{db: db}
 }
 
-// RegisterRoutes mounts the module's routes on the given group.
+// RegisterRoutes mounts the module's operations.
 // Its signature must match server.Module exactly, or main.go won't compile.
-func (m *Module) RegisterRoutes(r *gin.RouterGroup) {
-	r.GET("/health", m.check)
-	r.GET("/health/ready", m.ready)
+func (m *Module) RegisterRoutes(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "health-check",
+		Method:      http.MethodGet,
+		Path:        "/health",
+		Summary:     "Liveness: the server process is running",
+		Tags:        []string{"health"},
+		Metadata:    auth.Public(),
+	}, m.check)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "health-ready",
+		Method:      http.MethodGet,
+		Path:        "/health/ready",
+		Summary:     "Readiness: the server can reach its database",
+		Tags:        []string{"health"},
+		Metadata:    auth.Public(),
+		Errors:      []int{http.StatusServiceUnavailable},
+	}, m.ready)
 }
 
-// check godoc
-// @Summary  Liveness: the server process is running
-// @Tags     health
-// @Produce  json
-// @Success  200  {object}  object{data=checkResponse}
-// @Router   /health [get]
-func (m *Module) check(c *gin.Context) {
+func (m *Module) check(_ context.Context, _ *struct{}) (*httpx.Response[checkResponse], error) {
 	// Deliberately checks nothing else: if the DB is down, restarting this process
 	// would not help, so liveness must stay green. Readiness covers dependencies.
-	httpx.OK(c, checkResponse{Status: "ok"})
+	return httpx.OK(checkResponse{Status: "ok"}), nil
 }
 
-// ready godoc
-// @Summary  Readiness: the server can reach its database
-// @Tags     health
-// @Produce  json
-// @Success  200  {object}  object{data=checkResponse}
-// @Failure  503  {object}  object{error=object{code=string,message=string}}
-// @Router   /health/ready [get]
-func (m *Module) ready(c *gin.Context) {
+func (m *Module) ready(ctx context.Context, _ *struct{}) (*httpx.Response[checkResponse], error) {
 	// Short timeout: a health probe that hangs is as bad as one that fails.
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
 	if err := m.db.Ping(ctx); err != nil {
-		// The client sees only the generic 503 message; the wrapped ping error
-		// goes to the log through c.Error inside httpx.Error.
-		httpx.Error(c, fmt.Errorf("%w: %w", apperror.ServiceUnavailable("database is not reachable"), err))
-		return
+		// The client sees only the generic 503 message; the ping error is logged.
+		return nil, apperror.ServiceUnavailable("database is not reachable").WithCause(err)
 	}
-	httpx.OK(c, checkResponse{Status: "ready"})
+	return httpx.OK(checkResponse{Status: "ready"}), nil
 }

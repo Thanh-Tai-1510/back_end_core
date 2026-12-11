@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/auth"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/server/servertest"
 )
 
 // fakePinger stands in for the database: this is why health depends on an
@@ -17,19 +18,14 @@ type fakePinger struct{ err error }
 
 func (f fakePinger) Ping(context.Context) error { return f.err }
 
-func get(db pinger, path string) *httptest.ResponseRecorder {
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	New(db).RegisterRoutes(r.Group(""))
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	return w
+func get(t *testing.T, db pinger, path string) *httptest.ResponseRecorder {
+	api := servertest.New(t, auth.Config{}, New(db))
+	return servertest.Do(api.Server.Handler, http.MethodGet, path, "", false)
 }
 
 func TestCheckIgnoresDatabase(t *testing.T) {
 	// Liveness stays green even when the DB is down: restarting would not fix the DB.
-	w := get(fakePinger{err: errors.New("down")}, "/health")
+	w := get(t, fakePinger{err: errors.New("down")}, "/api/v1/health")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -37,14 +33,14 @@ func TestCheckIgnoresDatabase(t *testing.T) {
 
 func TestReady(t *testing.T) {
 	t.Run("database up", func(t *testing.T) {
-		w := get(fakePinger{}, "/health/ready")
+		w := get(t, fakePinger{}, "/api/v1/health/ready")
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ready"`) {
 			t.Errorf("got %d %s, want 200 ready", w.Code, w.Body.String())
 		}
 	})
 
 	t.Run("database down", func(t *testing.T) {
-		w := get(fakePinger{err: errors.New("dial tcp 10.0.0.1:5432: refused")}, "/health/ready")
+		w := get(t, fakePinger{err: errors.New("dial tcp 10.0.0.1:5432: refused")}, "/api/v1/health/ready")
 		if w.Code != http.StatusServiceUnavailable {
 			t.Errorf("status = %d, want 503", w.Code)
 		}

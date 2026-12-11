@@ -69,7 +69,7 @@ func TestLoggerRecordsRealError(t *testing.T) {
 
 	r := newEngine(RequestID(), Logger(l))
 	r.GET("/fail", func(c *gin.Context) {
-		httpx.Error(c, errors.New("connection refused to 10.0.0.1"))
+		httpx.AbortGin(c, errors.New("connection refused to 10.0.0.1"))
 	})
 
 	w := serve(r, httptest.NewRequest(http.MethodGet, "/fail", nil))
@@ -100,45 +100,6 @@ func TestRecover(t *testing.T) {
 	if strings.Contains(w.Body.String(), "boom") {
 		t.Error("panic value leaked to the client")
 	}
-}
-
-func TestBodyLimit(t *testing.T) {
-	const limit = 32
-
-	r := newEngine(BodyLimit(limit))
-	r.POST("/", func(c *gin.Context) {
-		var dst map[string]any
-		if err := httpx.BindJSON(c, &dst); err != nil {
-			httpx.Error(c, err)
-			return
-		}
-		httpx.OK(c, dst)
-	})
-
-	big := `{"name":"` + strings.Repeat("a", 100) + `"}`
-
-	t.Run("declared too large", func(t *testing.T) {
-		w := serve(r, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(big)))
-		if w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "PAYLOAD_TOO_LARGE") {
-			t.Errorf("got %d %s, want 413 PAYLOAD_TOO_LARGE", w.Code, w.Body.String())
-		}
-	})
-
-	t.Run("unknown length, too large while streaming", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(big))
-		req.ContentLength = -1 // like a chunked upload: only MaxBytesReader can catch it
-		w := serve(r, req)
-		if w.Code != http.StatusRequestEntityTooLarge {
-			t.Errorf("got %d %s, want 413", w.Code, w.Body.String())
-		}
-	})
-
-	t.Run("small body passes", func(t *testing.T) {
-		w := serve(r, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"tai"}`)))
-		if w.Code != http.StatusOK {
-			t.Errorf("got %d %s, want 200", w.Code, w.Body.String())
-		}
-	})
 }
 
 func TestCORS(t *testing.T) {
@@ -206,7 +167,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 	dev := newEngine(SecurityHeaders(false))
 	dev.GET("/api", ok)
-	dev.GET("/swagger/index.html", ok)
+	dev.GET("/api/v1/docs", ok)
 
 	w := serve(dev, httptest.NewRequest(http.MethodGet, "/api", nil))
 	if w.Header().Get("X-Content-Type-Options") != "nosniff" {
@@ -219,9 +180,9 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Error("HSTS must not be sent in dev")
 	}
 
-	w = serve(dev, httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil))
+	w = serve(dev, httptest.NewRequest(http.MethodGet, "/api/v1/docs", nil))
 	if w.Header().Get("Content-Security-Policy") != "" {
-		t.Error("CSP would break Swagger UI")
+		t.Error("CSP would break the dev docs page")
 	}
 
 	prod := newEngine(SecurityHeaders(true))

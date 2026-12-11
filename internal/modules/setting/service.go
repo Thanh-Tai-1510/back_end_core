@@ -67,6 +67,7 @@ func (s *service) delete(ctx context.Context, key string) error {
 // toResponse is the only place an entity becomes a DTO, so a renamed DB column
 // never leaks into the API.
 func toResponse(st setting) settingResponse {
+	//nolint:staticcheck // S1016: a field-by-field copy keeps DB and API shapes free to diverge.
 	return settingResponse{
 		Key:         st.Key,
 		Value:       st.Value,

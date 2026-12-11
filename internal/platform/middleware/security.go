@@ -20,9 +20,9 @@ func SecurityHeaders(isProd bool) gin.HandlerFunc {
 		// Do not leak API URLs (which may contain IDs) to other sites.
 		h.Set("Referrer-Policy", "no-referrer")
 
-		// Swagger UI (dev only) needs scripts/styles and is fine to cache; everything
-		// else is API data.
-		if !strings.HasPrefix(c.Request.URL.Path, "/swagger/") {
+		// The API docs page (dev only; prod does not serve it) loads its UI scripts and
+		// styles from a CDN; everything else is API data.
+		if isProd || !strings.HasSuffix(c.Request.URL.Path, "/docs") {
 			// A JSON API never needs to load scripts, styles or images.
 			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 			// API responses may hold financial or personal data: no browser or shared
