@@ -140,6 +140,24 @@ func (f AuthenticatorFunc) Authenticate(ctx context.Context, cred Credentials) (
 	return f(ctx, cred)
 }
 
+// Chain tries each authenticator in order and returns the first that recognises the
+// credentials, e.g. Chain(delegationVerifier, integrationKeys) for internal routes.
+func Chain(as ...Authenticator) Authenticator {
+	return AuthenticatorFunc(func(ctx context.Context, cred Credentials) (*Principal, error) {
+		for _, a := range as {
+			if a == nil {
+				continue
+			}
+			p, err := a.Authenticate(ctx, cred)
+			if errors.Is(err, ErrNoCredentials) {
+				continue
+			}
+			return p, err
+		}
+		return nil, ErrNoCredentials
+	})
+}
+
 type principalKey struct{}
 
 // WithPrincipal stores p in ctx. Tests use it to call services as a given user.

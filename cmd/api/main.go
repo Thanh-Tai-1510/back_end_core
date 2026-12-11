@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +27,7 @@ import (
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/metrics"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/server"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/storage"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/token"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish after SIGTERM.
@@ -78,12 +80,19 @@ func modules(deps platform.Deps) []server.Module {
 }
 
 // authConfig decides who may call what. Until the auth module exists (P3) no user can
-// sign in, so every operation declared with auth.Require answers 401.
+// sign in, so every operation declared with auth.Require answers 401. Internal routes
+// accept delegation tokens when DELEGATION_PRIVATE_KEY is set (rule GO6).
 func authConfig(cfg *config.Config) auth.Config {
-	return auth.Config{
+	a := auth.Config{
 		CookieName:     cfg.Auth.SessionCookieName,
 		AllowedOrigins: cfg.App.CORSAllowedOrigins,
 	}
+	if d := cfg.Delegation; d.PrivateKey != nil {
+		pub, _ := d.PrivateKey.Public().(ed25519.PublicKey)
+		// Tokens are issued by and for this API: the agent presents them back here.
+		a.Services = token.NewVerifier(d.Issuer, d.Issuer, nil, token.PublicKey{ID: d.KeyID, Key: pub})
+	}
+	return a
 }
 
 // run owns every resource that needs cleanup (signal handler, DB pool, servers),

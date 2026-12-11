@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -106,5 +107,18 @@ func TestDocumentedSecurity(t *testing.T) {
 	op := api.OpenAPI().Paths["/internal/x"].Post
 	if op.Extensions["x-permission"] != "runs.write" || len(op.Security) != 1 {
 		t.Errorf("internal op security = %v %v", op.Security, op.Extensions)
+	}
+}
+
+func TestChain(t *testing.T) {
+	never := auth.AuthenticatorFunc(func(context.Context, auth.Credentials) (*auth.Principal, error) {
+		return nil, auth.ErrNoCredentials
+	})
+	c := auth.Chain(nil, never, servertest.Service("x"))
+	if p, err := c.Authenticate(context.Background(), auth.Credentials{Token: servertest.Token}); err != nil || p.Kind != auth.KindService {
+		t.Errorf("Chain = %+v, %v", p, err)
+	}
+	if _, err := auth.Chain(never).Authenticate(context.Background(), auth.Credentials{Token: "x"}); !errors.Is(err, auth.ErrNoCredentials) {
+		t.Errorf("empty match = %v, want ErrNoCredentials", err)
 	}
 }
