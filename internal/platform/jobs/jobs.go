@@ -63,8 +63,11 @@ type Options struct {
 	Periodic []*river.PeriodicJob
 	// RetryPolicy replaces River's exponential backoff (tests).
 	RetryPolicy river.ClientRetryPolicy
-	// RescueAfter overrides RescueAfter (tests).
+	// RescueAfter overrides RescueAfter (tests). River requires it to be at least
+	// the job timeout, so set JobTimeout too when lowering it.
 	RescueAfter time.Duration
+	// JobTimeout overrides DefaultTimeout (tests).
+	JobTimeout time.Duration
 }
 
 // New builds a River client on pool. Start it with Start only in the worker process.
@@ -83,6 +86,9 @@ func New(pool *pgxpool.Pool, o Options) (*Client, error) {
 	}
 	if o.RescueAfter > 0 {
 		cfg.RescueStuckJobsAfter = o.RescueAfter
+	}
+	if o.JobTimeout > 0 {
+		cfg.JobTimeout = o.JobTimeout
 	}
 	if o.Workers != nil {
 		if o.Concurrency <= 0 {

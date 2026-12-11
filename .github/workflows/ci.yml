@@ -37,6 +37,9 @@ jobs:
           go run ./cmd/api openapi > /tmp/openapi.yaml
           diff -u api/openapi.yaml /tmp/openapi.yaml || { echo "Run: task openapi"; exit 1; }
 
+      - name: sqlc code is up to date
+        run: docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.30.0 diff
+
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 

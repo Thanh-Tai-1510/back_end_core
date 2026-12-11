@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/apperror"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/database/dbtest"
@@ -15,14 +16,22 @@ import (
 // TestServiceAgainstPostgres runs the repository's real SQL (rule GO19).
 func TestServiceAgainstPostgres(t *testing.T) {
 	ctx := context.Background()
+	// Like cmd/api: every time.Time the process reads uses APP_TIMEZONE.
+	loc, err := time.LoadLocation("Asia/Ho_Chi_Minh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = old })
 	svc := &service{db: dbtest.New(t)}
 
 	created, err := svc.create(ctx, createSettingRequest{Key: "site_name", Value: "FN", Description: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.CreatedAt.IsZero() || created.CreatedAt.Location().String() != "Asia/Ho_Chi_Minh" {
-		t.Errorf("created_at = %v, want a time in Asia/Ho_Chi_Minh", created.CreatedAt)
+	if _, offset := created.CreatedAt.Zone(); created.CreatedAt.IsZero() || offset != 7*3600 {
+		t.Errorf("created_at = %v, want a +07:00 time", created.CreatedAt)
 	}
 
 	if _, err := svc.create(ctx, createSettingRequest{Key: "site_name", Value: "x"}); status(err) != http.StatusConflict {

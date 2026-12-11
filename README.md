@@ -52,7 +52,7 @@ Sau đó:
 
 | Phần mềm | Phiên bản | Bắt buộc | Cài đặt |
 | --- | --- | --- | --- |
-| Go | 1.27.4+ | Có | <https://go.dev/dl> |
+| Go | 1.27.5+ | Có | <https://go.dev/dl> |
 | PostgreSQL | 14+ | Có (hoặc dùng Docker) | |
 | Task | v3 | Nên có | `go install github.com/go-task/task/v3/cmd/task@latest` |
 | migrate CLI | v4 | Có | `go install -tags "postgres" github.com/golang-migrate/migrate/v4/cmd/migrate@latest` |
@@ -294,7 +294,8 @@ internal/modules/<tên>/
 ├── routes.go       # Module, New(deps), RegisterRoutes: khai báo URL + QUYỀN, lắp các tầng
 ├── handler.go      # HTTP: input đã kiểm tra → gọi service → httpx.OK(...) hoặc return err
 ├── service.go      # Nghiệp vụ + transaction + map entity → DTO. KHÔNG import Gin/huma
-├── repository.go   # SQL. Trả lỗi sentinel (errNotFound…), KHÔNG biết HTTP
+├── queries.sql     # SQL tĩnh; `task sqlc` sinh code Go vào queries/ (không sửa tay)
+├── repository.go   # Bọc code sqlc: map row → entity, lỗi DB → sentinel (errNotFound…), KHÔNG biết HTTP
 ├── model.go        # ENTITY: map với bảng DB
 ├── dto.go          # Request/response + struct tag kiểm tra (maxLength, pattern…): CONTRACT của API
 └── export.go       # (tùy) background job: args + worker, RegisterWorkers ở routes.go
@@ -512,6 +513,7 @@ Chỉ dùng các helper dưới đây, không tự viết lại bằng thư vi�
 | `task test:integration` | Unit + tích hợp với PostgreSQL thật (cần Docker) |
 | `task lint` | golangci-lint |
 | `task openapi` | Sinh lại `api/openapi.yaml`; commit cùng thay đổi API |
+| `task sqlc` | Sinh lại code Go từ `queries.sql` của từng module (cần Docker); thêm module có SQL thì thêm một mục vào `sqlc.yaml` |
 | `task keygen` | In khóa ký token ủy quyền mới |
 | `task tidy` | Đồng bộ `go.mod` / `go.sum` sau khi thêm/bỏ import |
 | `task build` | Build ra `bin/` |
@@ -581,7 +583,7 @@ Trên server không cần cài Go và không cần file `.env`.
 17. File lưu bằng key qua `storage`, không bao giờ ghép đường dẫn từ input.
 18. Thời gian lưu kiểu `timestamptz`, trả ra có offset `+07:00`.
 19. Đổi API thì chạy `task openapi` và commit `api/openapi.yaml` trong cùng PR.
-20. Code có SQL thì có test tích hợp (`//go:build integration`, `dbtest.New`).
+20. Code có SQL thì có test tích hợp (`//go:build integration`, `dbtest.New`). Query tĩnh viết trong `queries.sql` và sinh bằng sqlc; chỉ query dựng lúc runtime (bộ lọc động) mới viết tay bằng pgx.
 
 ### Quy ước Go
 

@@ -50,7 +50,7 @@ func client(t *testing.T, pool *pgxpool.Pool, w *flakyWorker, rescueAfter time.D
 	river.AddWorker(workers, w)
 	c, err := jobs.New(pool, jobs.Options{
 		Log: slog.New(slog.DiscardHandler), Workers: workers, Concurrency: 2,
-		RetryPolicy: retryNow{}, RescueAfter: rescueAfter,
+		RetryPolicy: retryNow{}, RescueAfter: rescueAfter, JobTimeout: rescueAfter,
 	})
 	if err != nil {
 		t.Fatal(err)

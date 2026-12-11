@@ -1,0 +1,29 @@
+# sqlc turns the SQL in each module's queries.sql into typed Go (rule GO11).
+# Run `task sqlc` after changing a query or a migration; commit the generated code.
+# The schema is read from migrations/*.up.sql, so queries are checked against the
+# real tables. Dynamic SQL (filters built at runtime) stays hand-written with pgx.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: internal/modules/setting/queries.sql
+    gen:
+      go: &go
+        package: queries
+        out: internal/modules/setting/queries
+        sql_package: pgx/v5
+        # Every method takes the DBTX, so the service picks pool or transaction per call.
+        emit_methods_with_db_argument: true
+        emit_empty_slices: true
+        emit_result_struct_pointers: false
+        # Only the tables a module's queries use: setting must not see River's tables.
+        omit_unused_structs: true
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: pg_catalog.timestamptz
+            go_type: time.Time
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: pg_catalog.numeric
+            go_type: github.com/shopspring/decimal.Decimal
