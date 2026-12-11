@@ -11,7 +11,9 @@ import (
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/auth"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/storage"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/riverqueue/river"
 )
 
 // Permissions of this module. They are part of the role configuration, so never rename one.
@@ -22,14 +24,20 @@ const (
 
 // Module serves the /settings endpoints.
 type Module struct {
-	h *handler
+	h     *handler
+	files storage.Storage
 }
 
 // New creates the settings module from the shared dependencies.
 // This is the only place the module's layers are wired together.
 func New(deps platform.Deps) *Module {
-	svc := &service{db: deps.DB}
-	return &Module{h: &handler{svc: svc}}
+	svc := &service{db: deps.DB, jobs: deps.Jobs}
+	return &Module{h: &handler{svc: svc}, files: deps.Files}
+}
+
+// RegisterWorkers adds the module's job kinds to the worker process.
+func (m *Module) RegisterWorkers(w *river.Workers) {
+	river.AddWorker(w, &exportWorker{svc: m.h.svc, files: m.files})
 }
 
 // RegisterRoutes mounts the module's operations under /settings.
@@ -59,6 +67,12 @@ func (m *Module) RegisterRoutes(api huma.API) {
 		Summary: "Replace a setting's value and description", Tags: tags, Metadata: auth.Require(PermWrite),
 		Errors: []int{http.StatusNotFound},
 	}, m.h.update)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "export-settings", Method: http.MethodPost, Path: "/settings/export",
+		Summary: "Export all settings to a file (background job)", Tags: tags, Metadata: auth.Require(PermRead),
+		DefaultStatus: http.StatusAccepted,
+	}, m.h.export)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "delete-setting", Method: http.MethodDelete, Path: "/settings/{key}",

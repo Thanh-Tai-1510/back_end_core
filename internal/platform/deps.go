@@ -6,6 +6,7 @@ import (
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/cache"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/config"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/jobs"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -23,4 +24,7 @@ type Deps struct {
 	Cache   *cache.Cache
 	Limiter *cache.Limiter
 	Bus     *cache.Bus
+	// Jobs enqueues background work (rule GO7). In the api process it only inserts;
+	// the worker process runs the jobs. Nil when generating the OpenAPI document.
+	Jobs *jobs.Client
 }

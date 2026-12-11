@@ -16,25 +16,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Thanh-Tai-1510/back_end_core/internal/modules/health"
-	"github.com/Thanh-Tai-1510/back_end_core/internal/modules/setting"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/app"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/auth"
-	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/cache"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/config"
-	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/database"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/logger"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/metrics"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/server"
-	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/storage"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/token"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish after SIGTERM.
 const shutdownTimeout = 15 * time.Second
-
-// redisKeyPrefix namespaces this app's keys, so one Redis can serve several apps.
-const redisKeyPrefix = "app:"
 
 // API description shown in the OpenAPI document.
 const (
@@ -69,16 +62,6 @@ func main() {
 	}
 }
 
-// modules is the only place modules are chosen: adding a module = one line here;
-// removing one = delete its line and its folder. printOpenAPI uses the same list,
-// so the published spec always matches what runs.
-func modules(deps platform.Deps) []server.Module {
-	return []server.Module{
-		health.New(deps.DB),
-		setting.New(deps), // reference module: delete if the project needs no runtime settings
-	}
-}
-
 // authConfig decides who may call what. Until the auth module exists (P3) no user can
 // sign in, so every operation declared with auth.Require answers 401. Internal routes
 // accept delegation tokens when DELEGATION_PRIVATE_KEY is set (rule GO6).
@@ -102,35 +85,18 @@ func run(cfg *config.Config, l *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Passing ctx lets Ctrl+C abort a slow startup ping instead of waiting 5s.
-	pool, err := database.Connect(ctx, cfg.DB, cfg.App.Location)
-	if err != nil {
-		return fmt.Errorf("connect database: %w", err)
-	}
-	defer pool.Close() // runs after srv.Shutdown below (defers are LIFO)
-
-	files, err := storage.NewLocal(cfg.Storage.LocalDir)
+	// Passing ctx lets Ctrl+C abort a slow startup instead of waiting on timeouts.
+	deps, closeDeps, err := app.Open(ctx, cfg, l)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = files.Close() }()
-
-	rc, err := cache.Open(ctx, cfg.Redis.URL, redisKeyPrefix, l)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rc.Close() }()
+	defer closeDeps() // runs after srv.Shutdown below (defers are LIFO)
 
 	reg := metrics.New()
-	deps := platform.Deps{
-		Config: cfg, Log: l, DB: pool, Files: files,
-		Cache: cache.NewCache(rc), Limiter: cache.NewLimiter(rc), Bus: cache.NewBus(rc),
-	}
-
 	api, err := server.New(server.Options{
 		Config: cfg, Log: l, Metrics: reg, Auth: authConfig(cfg),
 		Title: apiTitle, Version: apiVersion,
-	}, modules(deps)...)
+	}, app.Modules(deps)...)
 	if err != nil {
 		return fmt.Errorf("build server: %w", err)
 	}
@@ -182,7 +148,7 @@ func printOpenAPI() error {
 	l := slog.New(slog.DiscardHandler)
 	b, err := server.OpenAPIYAML(server.Options{
 		Config: cfg, Log: l, Title: apiTitle, Version: apiVersion,
-	}, modules(platform.Deps{Config: cfg, Log: l})...)
+	}, app.Modules(platform.Deps{Config: cfg, Log: l})...)
 	if err != nil {
 		return err
 	}

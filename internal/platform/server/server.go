@@ -173,6 +173,8 @@ func humaConfig(opts Options) huma.Config {
 // OpenAPIYAML builds the API with the given modules and returns its OpenAPI 3.1
 // document, without touching the network or the database.
 func OpenAPIYAML(opts Options, modules ...Module) ([]byte, error) {
+	// The document goes to stdout: Gin's debug route listing must not mix into it.
+	gin.SetMode(gin.ReleaseMode)
 	a, err := New(opts, modules...)
 	if err != nil {
 		return nil, err

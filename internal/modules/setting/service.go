@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/apperror"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/jobs"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -17,6 +18,7 @@ import (
 type service struct {
 	db   *pgxpool.Pool
 	repo repository
+	jobs *jobs.Client // insert-only in the api process
 }
 
 func (s *service) list(ctx context.Context, limit, offset int) ([]settingResponse, int64, error) {
