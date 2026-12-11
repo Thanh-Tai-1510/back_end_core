@@ -1,4 +1,4 @@
-# Local development stack: PostgreSQL + migrations + API.
+# Local development stack: PostgreSQL + Redis + migrations + API + worker.
 #   docker compose -f docker/docker-compose.yml up --build     (or: task docker:up)
 # Relative paths in this file resolve from docker/, hence the "../" below.
 # Data lives in the db-data volume; `task docker:down -- -v` wipes it.
@@ -26,6 +26,17 @@ services:
       timeout: 3s
       retries: 15
 
+  redis:
+    # Cache, rate limit and pub/sub only: the app keeps working if it is stopped.
+    image: redis:7.4-alpine
+    # No persistence: nothing in Redis exists only there (rule GO23).
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   migrate:
     image: migrate/migrate:v4.18.1
     volumes:
@@ -36,12 +47,13 @@ services:
         condition: service_healthy
 
   api:
-    build:
+    build: &build
       # Context = repo root (go.mod, cmd/, internal/); only the Dockerfile lives in docker/.
       context: ..
       dockerfile: docker/Dockerfile
-    environment:
+    environment: &env
       APP_ENV: dev
+      APP_TIMEZONE: Asia/Ho_Chi_Minh
       HTTP_PORT: "8765"
       CORS_ALLOWED_ORIGINS: "http://localhost:3000"
       PG_USER: app
@@ -52,15 +64,36 @@ services:
       PG_SCHEMA: public
       PG_SSLMODE: disable
       PG_MAX_CONNS: "10"
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /data/files
+    volumes:
+      # Shared with the worker: a file the api stores, the worker can read.
+      - files:/data/files
     ports:
       # Same reason as db: the API has no auth yet.
       - "127.0.0.1:8765:8765"
     # Longer than shutdownTimeout in main.go (15s), or Docker SIGKILLs the process mid-drain.
     stop_grace_period: 20s
-    depends_on:
+    depends_on: &depends
       # Start only after every migration has been applied.
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: *build
+    entrypoint: ["/worker"]
+    environment:
+      <<: *env
+      WORKER_CONCURRENCY: "10"
+    volumes:
+      - files:/data/files
+    # Longer than softStop in cmd/worker (15s) plus the 5s cancel window.
+    stop_grace_period: 25s
+    depends_on: *depends
 
 volumes:
   db-data:
+  files:

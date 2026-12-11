@@ -7,6 +7,8 @@ version: "3"
 dotenv: [".env"]
 
 vars:
+  # sqlc runs from its Docker image, so it needs no C compiler on Windows.
+  SQLC_IMAGE: sqlc/sqlc:1.30.0
   # Built from .env. If PG_PASSWORD has URL-special characters (@ : / # ? %),
   # put its URL-encoded form in .env for the migrate CLI (e.g. @ → %40).
   DB_URL: postgres://${PG_USER}:${PG_PASSWORD}@${PG_HOST}:${PG_PORT}/${PG_DATABASE}?sslmode=${PG_SSLMODE:-disable}&search_path=${PG_SCHEMA:-public}
@@ -17,10 +19,21 @@ tasks:
     cmds:
       - go run ./cmd/api
 
+  run:worker:
+    desc: Run the background job worker locally
+    cmds:
+      - go run ./cmd/worker
+
   build:
-    desc: Build the binary into bin/
+    desc: Build the binaries into bin/
     cmds:
       - go build -o bin/api{{exeExt}} ./cmd/api
+      - go build -o bin/worker{{exeExt}} ./cmd/worker
+
+  keygen:
+    desc: Print a new delegation signing key (DELEGATION_KEY_ID / DELEGATION_PRIVATE_KEY)
+    cmds:
+      - go run ./cmd/keygen
 
   fmt:
     desc: Format all Go code
@@ -37,6 +50,11 @@ tasks:
     cmds:
       - go test ./...
 
+  test:integration:
+    desc: Run unit + integration tests against a real PostgreSQL (needs Docker)
+    cmds:
+      - go test -tags integration ./...
+
   test:race:
     desc: Run tests with the race detector (needs a C compiler; runs in CI)
     cmds:
@@ -45,17 +63,27 @@ tasks:
   lint:
     desc: Run golangci-lint (install from https://golangci-lint.run)
     cmds:
-      - golangci-lint run
+      - golangci-lint run --build-tags integration
 
   tidy:
     desc: Sync go.mod/go.sum with the imports
     cmds:
       - go mod tidy
 
-  swag:
-    desc: Regenerate Swagger docs in docs/
+  openapi:
+    desc: Regenerate api/openapi.yaml from the code (commit it with the change, rule GO10)
     cmds:
-      - swag init -g cmd/api/main.go --parseInternal
+      - go run ./cmd/api openapi > api/openapi.yaml
+
+  sqlc:
+    desc: Regenerate Go code from each module's queries.sql (needs Docker)
+    cmds:
+      - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src {{.SQLC_IMAGE}} generate
+
+  river:migration:
+    desc: "After a River upgrade that adds migrations, e.g. task river:migration -- -from 9 -name 0007_river_v9"
+    cmds:
+      - go run ./tools/rivermigration -out migrations {{.CLI_ARGS}}
 
   vuln:
     desc: Scan dependencies and the Go stdlib for known vulnerabilities

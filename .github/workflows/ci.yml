@@ -1,5 +1,6 @@
 # Runs on every push/PR: the same checks as `task check`, plus race detector,
-# lint and known-vulnerability scan.
+# integration tests on a real PostgreSQL, generated-code drift, lint and
+# known-vulnerability scan.
 name: ci
 
 on:
@@ -25,9 +26,16 @@ jobs:
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then echo "Not gofmt-ed:"; echo "$unformatted"; exit 1; fi
 
-      - run: go vet ./...
+      - run: go vet -tags integration ./...
       - run: go build ./...
-      - run: go test -race ./...
+
+      # Integration tests start PostgreSQL with testcontainers; the runner has Docker.
+      - run: go test -race -tags integration ./...
+
+      - name: OpenAPI document is up to date
+        run: |
+          go run ./cmd/api openapi > /tmp/openapi.yaml
+          diff -u api/openapi.yaml /tmp/openapi.yaml || { echo "Run: task openapi"; exit 1; }
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -35,3 +43,4 @@ jobs:
       - uses: golangci/golangci-lint-action@v8 # v7+ is required for .golangci.yml "version: 2"
         with:
           version: latest
+          args: --build-tags integration

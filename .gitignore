@@ -27,3 +27,6 @@ Thumbs.db
 # AI tooling
 .cursorignore
 .cursorindexingignore
+
+# Local file storage (STORAGE_LOCAL_DIR)
+/data/
