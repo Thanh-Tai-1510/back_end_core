@@ -19,6 +19,7 @@ import (
 	"github.com/Thanh-Tai-1510/back_end_core/internal/modules/setting"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/auth"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/cache"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/config"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/database"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/logger"
@@ -29,6 +30,9 @@ import (
 
 // shutdownTimeout is how long in-flight requests get to finish after SIGTERM.
 const shutdownTimeout = 15 * time.Second
+
+// redisKeyPrefix namespaces this app's keys, so one Redis can serve several apps.
+const redisKeyPrefix = "app:"
 
 // API description shown in the OpenAPI document.
 const (
@@ -102,8 +106,17 @@ func run(cfg *config.Config, l *slog.Logger) error {
 	}
 	defer func() { _ = files.Close() }()
 
+	rc, err := cache.Open(ctx, cfg.Redis.URL, redisKeyPrefix, l)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }()
+
 	reg := metrics.New()
-	deps := platform.Deps{Config: cfg, Log: l, DB: pool, Files: files}
+	deps := platform.Deps{
+		Config: cfg, Log: l, DB: pool, Files: files,
+		Cache: cache.NewCache(rc), Limiter: cache.NewLimiter(rc), Bus: cache.NewBus(rc),
+	}
 
 	api, err := server.New(server.Options{
 		Config: cfg, Log: l, Metrics: reg, Auth: authConfig(cfg),
