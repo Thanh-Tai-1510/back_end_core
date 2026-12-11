@@ -24,6 +24,7 @@ import (
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/logger"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/metrics"
 	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/server"
+	"github.com/Thanh-Tai-1510/back_end_core/internal/platform/storage"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish after SIGTERM.
@@ -95,8 +96,14 @@ func run(cfg *config.Config, l *slog.Logger) error {
 	}
 	defer pool.Close() // runs after srv.Shutdown below (defers are LIFO)
 
+	files, err := storage.NewLocal(cfg.Storage.LocalDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = files.Close() }()
+
 	reg := metrics.New()
-	deps := platform.Deps{Config: cfg, Log: l, DB: pool}
+	deps := platform.Deps{Config: cfg, Log: l, DB: pool, Files: files}
 
 	api, err := server.New(server.Options{
 		Config: cfg, Log: l, Metrics: reg, Auth: authConfig(cfg),
