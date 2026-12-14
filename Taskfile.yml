@@ -81,7 +81,7 @@ tasks:
       - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src {{.SQLC_IMAGE}} generate
 
   river:migration:
-    desc: "After a River upgrade that adds migrations, e.g. task river:migration -- -from 9 -name 0007_river_v9"
+    desc: "After a River upgrade that adds migrations, e.g. task river:migration -- -from 9 -name 0007_river_v9 (add -to N to stop at a version)"
     cmds:
       - go run ./tools/rivermigration -out migrations {{.CLI_ARGS}}
 

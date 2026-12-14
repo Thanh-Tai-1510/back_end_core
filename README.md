@@ -160,7 +160,8 @@ back_end_core/
 ├── api/openapi.yaml                # OpenAPI sinh bởi `task openapi` — không sửa tay, CI kiểm tra khớp code
 ├── migrations/                     # File SQL đánh số (golang-migrate); migrations.go nhúng chúng cho test
 │   ├── 0001_create_settings.*.sql
-│   └── 0002_river.*.sql            # Bảng của River trong schema river (sinh bởi tools/rivermigration)
+│   ├── 0002_river.*.sql            # River 1..4 trong schema river (sinh bởi tools/rivermigration)
+│   └── 0003_river_v5.*.sql         # River 5..8 (tách file để chạy được trên PostgreSQL 15, xem mục 11)
 ├── internal/
 │   ├── app/                        # Danh sách module + mở tài nguyên dùng chung, cho cả api và worker
 │   ├── platform/                   # HẠ TẦNG dùng chung — KHÔNG import modules
@@ -471,8 +472,10 @@ task migrate:version                  # đang ở version nào
 - Bảng chỉ được thay đổi qua file migration. **Không sửa bảng bằng tay**, và **không sửa migration đã chạy**: muốn đổi thì tạo file mới.
 - Mỗi bản phải có `down` đảo ngược chính xác `up`. Thử `up` → `down` → `up` trước khi commit.
 - Schema khác `public` phải tạo trước: `CREATE SCHEMA IF NOT EXISTS <schema>;`.
+- Mỗi file chạy trong một transaction. PostgreSQL không cho dùng giá trị enum mới (`ALTER TYPE ... ADD VALUE`) trong transaction đã thêm nó (từ bản 17 mới cho, và chỉ khi chính kiểu enum cũng được tạo trong transaction đó): thêm giá trị và dùng giá trị phải nằm ở hai file. Vì vậy River được tách thành `0002_river` (1..4) và `0003_river_v5` (5..8).
 - Nếu `PG_PASSWORD` có ký tự `@ : / # ? %` thì phải URL-encode trong `.env` cho migrate CLI (`@` → `%40`).
-- Nâng phiên bản River mà River có migration mới: `task river:migration -- -from <version mới> -name 000N_river_vX`, không sửa `0002_river`.
+- Nâng phiên bản River mà River có migration mới: `task river:migration -- -from <version mới> -name 000N_river_vX`, không sửa `0002_river` hay `0003_river_v5`.
+- DB đã chạy `0002_river` bản cũ (gộp River 1..8, trước khi tách) thì đã có đủ bảng của `0003`: chạy `migrate ... force 3` một lần thay vì `up`.
 
 ### Test với PostgreSQL thật
 
